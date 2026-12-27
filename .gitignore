@@ -1,0 +1,39 @@
+# Python and local tools
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.coverage
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# Local configuration and browser state
+.env
+.env.*
+.codex/
+.agents/
+.scholar-kit/
+.humlit/
+cookies*
+browser-profile/
+*.log
+
+# Research materials and generated outputs
+*.pdf
+*.caj
+*.ris
+*.bib
+*.csv
+*.tsv
+*.xlsx
+*.json
+*.jsonl
+*.txt
+*.zip
+data/
+downloads/
+output/
+results/
