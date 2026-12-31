@@ -7,9 +7,12 @@ import unicodedata
 from collections import Counter, defaultdict
 
 if __package__:
-    from .cnki_fields import sanitize
+    from .cnki_fields import COMPLETE_STATUSES, check_source_statuses, interrupted, sanitize
 else:
-    from cnki_fields import sanitize
+    from cnki_fields import COMPLETE_STATUSES, check_source_statuses, interrupted, sanitize
+
+
+EXTERNAL_STATUSES = COMPLETE_STATUSES | {"tool_output", "exported_json", "warning"}
 
 
 def clean(value):
@@ -40,10 +43,21 @@ def unpack(data):
         return data
     if not isinstance(data, dict):
         raise ValueError("请提供成功的题录数组或 fields/rows 数据")
-    if "status" in data and clean(data["status"]) not in {"completed", "complete", "success", "ok", "done"}:
+    if data.get("status") == "external_unverified":
+        if "verified" in data and data["verified"] is not False:
+            raise ValueError("外部工具输出不能直接标记为本项目已核验")
+        if not isinstance(data.get("source_tool"), str) or not data["source_tool"].strip():
+            raise ValueError("外部工具批次缺少 source_tool")
+        if (not isinstance(data.get("source_status"), str)
+                or clean(data["source_status"]) not in EXTERNAL_STATUSES or interrupted(data)):
+            raise ValueError("外部工具批次状态未完成或无法识别")
+        check_source_statuses(data.get("source_statuses"))
+        if "rows" in data or "fields" in data or not isinstance(data.get("records"), list):
+            raise ValueError("外部工具批次 records 应为单独的题录数组")
+        return data["records"]
+    if "status" in data and clean(data["status"]) not in COMPLETE_STATUSES:
         raise ValueError("批次状态未完成或无法识别，请保存进度后续查")
-    if (any(data.get(k) for k in ("error", "isError", "partial", "blocked", "awaiting_user", "running"))
-            or any(k in data and data[k] is not True for k in ("success", "verified", "completed"))
+    if (interrupted(data) or ("verified" in data and data["verified"] is not True)
             or (isinstance(data.get("retrieval"), dict) and data["retrieval"].get("verified") is False)):
         raise ValueError("批次受阻、未完成或条件未核实，请保存进度后续查")
     if "records" in data:
@@ -62,10 +76,42 @@ def unpack(data):
 
 
 def read_batch(data):
-    """Validate one page against its separate, operator-supplied CNKI readback."""
+    """Validate the batch and separate external metadata from operator readback."""
     rows = sanitize(unpack(data))
     if not all(isinstance(r, dict) for r in rows):
         raise ValueError("每条记录应为对象")
+    if isinstance(data, dict) and data.get("status") == "external_unverified":
+        source_fetched = data.get("source_fetched")
+        source_total = data.get("source_total_hits")
+        if source_fetched is not None and (type(source_fetched) is not int or source_fetched != len(rows)):
+            raise ValueError("外部工具 source_fetched 与 records 条数不一致")
+        if source_total is not None and (type(source_total) is not int or source_total < 0):
+            raise ValueError("外部工具 source_total_hits 应为非负整数")
+        if source_total is not None and (source_total < len(rows) or (source_total and not rows)):
+            raise ValueError("外部工具 source_total_hits 与 records 条数矛盾")
+        if clean(data["source_status"]) == "warning" and (data.get("source_code") != "NO_RESULTS" or rows):
+            raise ValueError("外部工具 warning 状态须明确为无结果")
+        query = data.get("query", "")
+        if not isinstance(query, str):
+            raise ValueError("外部工具 query 应为文本")
+        trace_fields = ("source_status", "source_code", "source_total_hits", "source_fetched",
+                        "source_conditions", "source_statuses")
+        info = sanitize({key: data[key] for key in (*trace_fields, "source_tool") if key in data})
+        info.update(status="external_unverified", query=sanitize(query))
+        for index, row in enumerate(rows, 1):
+            if not isinstance(row.get("title"), str) or not row["title"].strip():
+                raise ValueError(f"第 {index} 条外部记录缺少有效题名")
+            claim = row.pop("evidence_level", None) or row.get("evidence")
+            if claim and claim != "题录":
+                row.setdefault("source_evidence_claim", claim)
+            row["evidence"] = "题录"
+            row.setdefault("tool", info["source_tool"])
+            if info["query"] and not row.get("query"):
+                row["query"] = info["query"]
+            for key in trace_fields:
+                if info.get(key) is not None:
+                    row[key] = info[key]
+        return rows, info
     if not isinstance(data, dict) or "verified" not in data:
         if not rows and isinstance(data, dict) and data.get("total"):
             raise ValueError("结果总数非零却未取得记录")

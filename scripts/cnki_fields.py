@@ -14,6 +14,30 @@ ALIASES = {
     "book": ("图书",),
 }
 TYPES = {name: key for key, aliases in ALIASES.items() for name in (key, *aliases)}
+COMPLETE_STATUSES = {"completed", "complete", "success", "ok", "done"}
+
+
+def interrupted(data):
+    flags = ("error", "isError", "partial", "blocked", "awaiting_user", "running")
+    return (any(data.get(key) for key in flags)
+            or any(key in data and data[key] is not True for key in ("success", "completed")))
+
+
+def check_source_statuses(value):
+    """Reject an external batch if any reported source did not complete."""
+    if value is None:
+        return
+    if isinstance(value, dict):
+        value = value.values()
+    elif not isinstance(value, list):
+        raise ValueError("source_statuses 应为对象或数组")
+    for source in value:
+        if not isinstance(source, dict):
+            raise ValueError("source_statuses 中的来源状态应为对象")
+        status = str(source.get("status") or "").strip().casefold()
+        if (status not in COMPLETE_STATUSES | {"empty"}
+                or interrupted(source) or source.get("errors")):
+            raise ValueError("包含失败或未完成的数据源，先核对来源状态再导入")
 
 
 def document_type(value):

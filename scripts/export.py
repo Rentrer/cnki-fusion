@@ -20,7 +20,9 @@ EXTRA = ("url", "database", "tool", "round", "tiers", "keywords", "cited", "evid
          "availability", *LOCATORS)
 TRACE = ("doi", "evidence_level", "trial", "complete_article", "review", "query", "searched_at",
          "seed", "seed_title", "seed_url", "relation", "record_id", "note", "relevance_reason",
-         "downloaded", "doc_type", "type", "sha256")
+         "downloaded", "doc_type", "type", "sha256", "source_conditions", "source_total_hits",
+         "source_fetched", "source_status", "source_code", "source_statuses", "source_evidence_claim",
+         "downloads", "institutions", "citation", "citation_error", "fund")
 HEADERS = ("group", *FIELDS, *EXTRA, "highest_evidence", "evidence_review",
            "basis", "batches", "review", "ris_eligible", "provenance")
 LEVELS = ("题录", "摘要", "试读", "部分正文", "全文")

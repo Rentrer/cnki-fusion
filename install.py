@@ -10,6 +10,7 @@ NAME = "cnki-fusion"
 START = "<!-- cnki-fusion:begin -->"
 END = "<!-- cnki-fusion:end -->"
 FILES = ("SKILL.md", "README.md", "agents/openai.yaml", "agents/route.md",
+         "evals/capability-contract.json",
          "references/archive.md", "references/chrome.md", "references/export.md",
          "references/merge.md", "references/research.md", "references/tools.md",
          "scripts/archive.py", "scripts/cnki_fields.py", "scripts/export.py",

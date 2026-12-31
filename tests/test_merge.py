@@ -51,6 +51,55 @@ class BatchTests(unittest.TestCase):
             with self.subTest(changed=changed), self.assertRaises(ValueError):
                 merge([("错", dict(zero, **changed))])
 
+    def test_external_batches_are_never_promoted_to_verified_coverage(self):
+        external = {
+            "status": "external_unverified", "source_tool": "HumLit",
+            "source_status": "success", "query": self.query,
+            "source_total_hits": 10, "source_fetched": 1,
+            "source_conditions": {"verified": True},
+            "records": [dict(self.row, title="外部候选", evidence_level="全文")],
+        }
+        result = merge([("外部", external)])
+        info = result["batch_info"]["外部"]
+        self.assertEqual(info["status"], "external_unverified")
+        self.assertEqual(info["source_tool"], "HumLit")
+        self.assertEqual(info["source_total_hits"], 10)
+        self.assertEqual(result["coverage"], {})
+        row = result["items"][0]["records"][0]["row"]
+        self.assertEqual(row["evidence"], "题录")
+        self.assertEqual(row["source_evidence_claim"], "全文")
+        self.assertNotIn("evidence_level", row)
+
+        empty_external = dict(external, source_total_hits=0, source_fetched=0, records=[])
+        empty_result = merge([("外部空结果", empty_external)])
+        self.assertEqual(empty_result["batch_info"]["外部空结果"]["status"], "external_unverified")
+        self.assertEqual(empty_result["coverage"], {})
+
+    def test_external_batch_contract_is_validated(self):
+        external = {"status": "external_unverified", "source_tool": "HumLit",
+                    "source_status": "success", "source_fetched": 1,
+                    "records": [dict(self.row)]}
+        for changed in (
+            {"verified": True}, {"source_tool": ""}, {"source_status": ""},
+            {"source_fetched": 2}, {"source_total_hits": -1},
+            {"source_total_hits": 0}, {"query": {"q": "bad"}},
+            {"source_status": "partial"}, {"source_status": "captcha"}, {"source_status": "warning"},
+            {"success": False}, {"blocked": True}, {"source_statuses": {"cnki": {"status": "error"}}},
+            {"source_fetched": None, "records": [], "source_total_hits": 2},
+            {"source_fetched": None, "source_total_hits": 0},
+            {"records": [{"source": "期刊"}]},
+        ):
+            with self.subTest(changed=changed), self.assertRaises(ValueError):
+                merge([("外部", dict(external, **changed))])
+
+    def test_external_batch_query_is_sanitized(self):
+        external = {"status": "external_unverified", "source_tool": "HumLit",
+                    "source_status": "exported_json", "records": [self.row],
+                    "query": "https://example.org/study?token=private"}
+        result = merge([("外部", external)])
+        self.assertEqual(result["batch_info"]["外部"]["query"], "https://example.org/study")
+        self.assertEqual(result["items"][0]["records"][0]["row"]["query"], "https://example.org/study")
+
     def test_readback_and_coverage(self):
         first = merge([("a", self.page)])
         self.assertFalse(first["coverage"][self.query]["all_pages"])

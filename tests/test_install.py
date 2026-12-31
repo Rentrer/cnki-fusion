@@ -50,6 +50,8 @@ class InstallTests(unittest.TestCase):
 
     def test_installed_commands_from_external_working_directory(self):
         self.execute("install")
+        capability_file = Path("evals/capability-contract.json")
+        self.assertEqual((self.skill / capability_file).read_bytes(), (install.SRC / capability_file).read_bytes())
         (self.home / "input.txt").write_text(
             "RT Journal Article\nT1 示例\nA1 甲\nJF 示例刊\nYR 2025\nOP 3-5", encoding="utf8")
 
@@ -63,6 +65,13 @@ class InstallTests(unittest.TestCase):
         self.assertEqual(invoke("merge", "batch.json", "-o", "m.json")["groups"], 1)
         self.assertEqual(invoke("export", "m.json", "--ris", "out.ris")["ris_records"], 1)
         self.assertIn("EP  - 5", (self.home / "out.ris").read_text(encoding="utf8"))
+
+        (self.home / "humlit.json").write_text(json.dumps([{"title": "候选题录"}]), encoding="utf-8")
+        self.assertEqual(invoke("records", "humlit.json", "--format", "humlit-json", "--query", "田野",
+                                "-o", "external.json"), {"records": 1, "status": "external_unverified"})
+        batch = json.loads((self.home / "external.json").read_text(encoding="utf-8"))
+        self.assertEqual(batch["query"], "田野")
+        self.assertEqual(batch["records"][0]["query"], "田野")
 
     def test_old_version_backed_up(self):
         self.skill.mkdir(parents=True)

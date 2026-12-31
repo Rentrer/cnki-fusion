@@ -79,6 +79,17 @@ python3 scripts/merge.py initial.json more.json -o merged.json
 python3 scripts/export.py merged.json --csv evidence.csv --ris library.ris
 ```
 
+也可离线导入已有的 ExquisiteCore CNKI-search 或 HumLit JSON。以下命令使用分别保存的上游输出。
+
+```bash
+python3 scripts/records.py cnki-search.json --format cnki-search-json -o cnki.json
+python3 scripts/records.py humlit-search.json --format humlit-json -o humlit.json
+python3 scripts/merge.py cnki.json humlit.json -o external-merged.json
+python3 scripts/export.py external-merged.json --csv external-evidence.csv --ris external-library.ris
+```
+
+外部批次标记为 `external_unverified`，保留工具名、检索条件和可用的抓取数量，证据等级为题录。受阻、部分失败或计数矛盾的批次会被拒绝。详见[导入格式](references/merge.md#已有工具的-json-输出)和[能力合同](evals/capability-contract.json)。
+
 Windows 可将 `python3` 替换为 `py -3`。只有一批数据时，给 `merge.py` 传一个 JSON 文件即可。浏览器取数可直接使用[整页 JSON 示例](references/merge.md)。未完成批次另存进度，脚本会拒绝带中断状态的输入。旧数组仍可使用，空数组无法证明网站零命中。
 
 | 文件 | 用途 |
@@ -99,7 +110,7 @@ Windows 可将 `python3` 替换为 `py -3`。只有一批数据时，给 `merge.
 检查当前对话能否访问个人电脑，再用 `@Chrome` 指定已登录的知网页签。云端浏览器、内置浏览器和不同的 Chrome 个人资料各有自己的会话。请在知网页面完成验证，不要向聊天发送密码或 Cookie。
 
 **如何验证安装？**
-在项目根目录运行 `python3 -B -m unittest discover -s tests -v`。离线测试覆盖安装、备份、题录解析、去重、导出和归档。真实的知网检索、权限、下载和 Zotero 导入需要在使用者的环境中验证。反馈问题时请说明系统、Python 版本、操作步骤及脱敏后的错误信息。
+在项目根目录运行 `python3 -B -m unittest discover -s tests -v`。离线测试覆盖安装、备份、题录解析、上游 JSON 适配、能力合同、去重、导出和归档。真实的知网检索、权限、下载和 Zotero 导入需要在使用者的环境中验证。反馈问题时请说明系统、Python 版本、操作步骤及脱敏后的错误信息。
 
 ## 致谢与参考项目
 

@@ -10,6 +10,8 @@ python3 scripts/export.py merged.json --csv evidence.csv --ris library.ris
 
 CSV 使用带 BOM 的 UTF-8，每组一行，包含待核组。保留原始 JSON，按 `group` 回查 `items` 中从 1 开始的组号。脚本沿用合并结果，不自行筛选相关性。若仅导出入选文献，另存选中组的 `items` 并把 `groups` 更新为入选组数，原始 `records` 和 `review` 也要保留。
 
+外部工具的状态、检索条件、抓取数量和原始阅读声明保存在每条来源的 `provenance` 中。外部导入记录的阅读等级以题录导出。
+
 - 题录优先使用 `title`、`authors`、`year`、`source`、`doi`、`doc_type`、`volume`、`issue`、`pages`。作者建议用字符串数组，英文姓名内的逗号会保留。文献类型未知时 RIS 用通用类型。
 - `evidence_level` 或 `evidence` 填实际阅读层级，二选一。`reason` 填相关或排除理由。`availability` 只反映材料可用情况，摘要字段、下载和完整性标记均不自动提升阅读层级。
 - `tiers`、`keywords`、`cited` 保留输入的收录信息、关键词和被引数。多值用竖线分隔，计数不相加。收录信息须另行核实适用年份。

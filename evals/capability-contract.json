@@ -1,0 +1,123 @@
+{
+  "schema_version": 1,
+  "maturity_levels": {
+    "stable_offline": "Deterministic local behavior covered by fixture tests.",
+    "conditional_desktop": "Requires a supported desktop browser, live site access, and user-authorized credentials.",
+    "agent_assisted": "The script preserves evidence, while a researcher or agent completes interpretation."
+  },
+  "capabilities": [
+    {
+      "id": "offline_records_pipeline",
+      "maturity": "stable_offline",
+      "entrypoints": [
+        "scripts/records.py",
+        "scripts/merge.py",
+        "scripts/export.py",
+        "scripts/archive.py"
+      ],
+      "inputs": [
+        "RefWorks text, RIS, or normalized JSON records",
+        "Operator-entered page readback for verified CNKI coverage",
+        "A locally available PDF with its bibliographic metadata"
+      ],
+      "outputs": [
+        "Deduplicated groups with batch provenance and page coverage",
+        "CSV evidence rows and eligible RIS records",
+        "A verified copy of an accepted PDF without overwriting an existing file"
+      ],
+      "failure_modes": [
+        "Malformed or incomplete records",
+        "Conflicting bibliographic identifiers",
+        "Interrupted batches or inconsistent operator readback",
+        "Invalid or incomplete PDF input"
+      ],
+      "smoke_tests": [
+        "tests/test_records.py",
+        "tests/test_merge.py",
+        "tests/test_export.py",
+        "tests/test_archive.py"
+      ],
+      "behavioral_evidence": "fixture_tested"
+    },
+    {
+      "id": "upstream_json_import",
+      "maturity": "stable_offline",
+      "entrypoints": [
+        "scripts/records.py"
+      ],
+      "inputs": [
+        "CNKI-search SearchResult JSON",
+        "HumLit exported JSON arrays or successful search JSON"
+      ],
+      "outputs": [
+        "Normalized records with source tool, query, conditions, and upstream counts",
+        "An external_unverified batch that does not claim local page verification",
+        "Bibliographic evidence with known credential fields and ticketed URL parameters removed"
+      ],
+      "failure_modes": [
+        "Malformed JSON or unsupported payload shape",
+        "Inconsistent upstream counts or missing titles",
+        "Partial or failed upstream batch or source status"
+      ],
+      "smoke_tests": [
+        "tests/test_records.py",
+        "tests/test_merge.py",
+        "tests/test_capabilities.py"
+      ],
+      "behavioral_evidence": "fixture_tested",
+      "maximum_claim": "Imports upstream tool output as unverified records. Only operator readback can establish verified page coverage."
+    },
+    {
+      "id": "cnki_browser_research",
+      "maturity": "conditional_desktop",
+      "entrypoints": [
+        "SKILL.md",
+        "references/chrome.md",
+        "references/research.md"
+      ],
+      "inputs": [
+        "A user-authorized local Chrome session",
+        "A research question and requested search constraints"
+      ],
+      "outputs": [
+        "A report of observed records, search rounds, coverage, and evidence level"
+      ],
+      "failure_modes": [
+        "Missing or expired browser session",
+        "Authentication, captcha, or rate-limit interruption",
+        "Unstable page state or incomplete pagination",
+        "Full text unavailable under current institutional access"
+      ],
+      "smoke_tests": [
+        "tests/test_merge.py",
+        "tests/test_records.py"
+      ],
+      "manual_canary_required": true,
+      "behavioral_evidence": "manual_desktop_canary_required",
+      "maximum_claim": "Live search and downloads depend on the user's authorized desktop browser and CNKI access."
+    },
+    {
+      "id": "installer",
+      "maturity": "stable_offline",
+      "entrypoints": [
+        "install.py"
+      ],
+      "inputs": [
+        "A supported Python interpreter",
+        "The destination Codex home and user skill directory"
+      ],
+      "outputs": [
+        "Installed, checked, or disabled user-level skill files with backups"
+      ],
+      "failure_modes": [
+        "Conflicting or invalid managed instruction markers",
+        "Destination permissions or filesystem errors",
+        "Existing unrelated files at the install destination"
+      ],
+      "smoke_tests": [
+        "tests/test_install.py"
+      ],
+      "behavioral_evidence": "fixture_tested"
+    }
+  ]
+}

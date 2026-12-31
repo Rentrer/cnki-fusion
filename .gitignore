@@ -33,6 +33,7 @@ browser-profile/
 *.jsonl
 *.txt
 *.zip
+!evals/capability-contract.json
 data/
 downloads/
 output/

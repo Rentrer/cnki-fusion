@@ -13,6 +13,18 @@ python3 scripts/records.py more.ris --query "篇名 鲁迅 AND 主题 乡土" -o
 
 默认 CNKI 和 UTF-8，可用 --database 更正数据库，--encoding gb18030 或 --encoding utf-16 切换编码。脚本识别常见 RT 开头的 RefWorks 和 TY 至 ER 的 RIS 字段。页码优先用 SP、EP，RefWorks 缺 SP 时尝试 OP。不同模板含义可能不同，须对照原件。核对条数、首尾题名、作者和缺失字段，保留原始导出。导入默认标记为“题录”，读过摘要后再修改阅读层级。避免写入含会话票据的链接。
 
+### 已有工具的 JSON 输出
+
+ExquisiteCore CNKI-search 的 `SearchResult` 对象可用 `--format cnki-search-json` 导入。HumLit 的搜索 JSON 或题录导出数组可用 `--format humlit-json`。优先保留含各来源状态和检索条件的搜索输出。HumLit 导出数组可能没有这些信息，可用 `--query` 补记检索词。适配器只处理已有本地文件。
+
+```bash
+python3 scripts/records.py cnki-search.json --format cnki-search-json -o cnki.json
+python3 scripts/records.py humlit-search.json --format humlit-json -o humlit.json
+python3 scripts/merge.py cnki.json humlit.json -o merged.json
+```
+
+输出标记为 `external_unverified`，保留上游工具、成功状态、检索条件及抓取数量。HumLit 的 `NO_RESULTS` 会保留为空的未核验批次。失败、部分成功和计数矛盾会中止导入。外部批次不计入分页覆盖或已核验零命中，已有记录的证据等级为题录。实际阅读后按[阅读补充](export.md)另存核验记录。
+
 ## 2. 浏览器记录和阅读补充
 
 **整页记录。** 每页独立保存 UTF-8 JSON，文件名区分刊名、字段与页码。确认结果页已更新后，先从页面回显记录条件、排序、总数、页码、每页条数与首尾题名，再录入整页。不要从已录入的条目反推这些校验值。`verified` 由操作者确认，脚本只做一致性检查。以下示例均为虚构。
