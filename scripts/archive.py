@@ -27,6 +27,16 @@ def sha256(path):
     return digest.hexdigest()
 
 
+# 部分知网期刊成刊在 PDF 结束行后附有短小的 WebFastLoad 题录。
+# 只接受已观察到的完整结构。检查时识别后缀，复制与计算散列时保留所有字节。
+_CNKI_JOURNAL_END = re.compile(
+    rb"(?:^|[\r\n])%%EOF[ \t]*\r?\nWebFastLoad(?:\xef\xbb\xbf)?"
+    rb"<FileProperty>(?:<Doi ?/>|<Doi>10\.[0-9]{4,9}/[^<>\x00-\x20]{1,256}</Doi>)"
+    rb"<FileName>[A-Za-z0-9_-]{1,64}</FileName>"
+    rb"<TableName>CJFDTotal</TableName><Type>JOURNAL</Type></FileProperty>\Z"
+)
+
+
 def inspect_pdf(path):
     if not path.is_file():
         raise ValueError("请输入已下载完成的本地文件")
@@ -38,7 +48,8 @@ def inspect_pdf(path):
             raise ValueError("缺少 PDF 文件头或疑似 HTML 登录页，请检查原件")
         size = stream.seek(0, 2)
         stream.seek(max(0, size - 4096))
-        if not stream.read().rstrip().endswith(b"%%EOF"):
+        end = stream.read().rstrip()
+        if not end.endswith(b"%%EOF") and not _CNKI_JOURNAL_END.search(end):
             raise ValueError("缺少 PDF 结束标记，文件可能未下载完整")
     return size, sha256(path)
 

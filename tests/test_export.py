@@ -30,7 +30,7 @@ class ExportTests(unittest.TestCase):
                      reason="示例相关理由", url="https://example.org/1", tiers=["CSSCI"],
                      keywords=["关键词甲", "关键词乙"])
         second = dict(self.row, doi="https://doi.org/10.1234/TEST", round=2, cited=3, abstract="示例摘要",
-                      query="示例检索词", seed="示例种子", relation="citing")
+                      evidence="摘要", query="示例检索词", seed="示例种子", relation="citing")
         report = merge([("初查", [first]), ("补查", [second])])
         source = self.folder / "merged.json"
         source.write_text(json.dumps(report), encoding="utf-8-sig")
@@ -43,6 +43,8 @@ class ExportTests(unittest.TestCase):
         row, = self.table()
         self.assertEqual(row["cited"], "0 | 3")
         self.assertEqual(row["evidence"], "题录 | 摘要")
+        self.assertEqual(row["highest_evidence"], "摘要")
+        self.assertEqual(row["availability"], "含摘要文本")
         self.assertEqual(row["reason"], "示例相关理由")
         self.assertEqual(row["tiers"], "CSSCI")
         self.assertEqual(row["keywords"], "关键词甲; 关键词乙")
@@ -76,13 +78,75 @@ class ExportTests(unittest.TestCase):
                 {"title": "未阅读", "downloaded": True}]
         export(merge([("一", data)]), self.csv, self.ris)
         self.assertEqual([r["evidence"] for r in self.table()], ["试读", "试读", "题录"])
-        ris = self.ris.read_text(encoding="utf-8")
-        self.assertEqual(ris.count("TY  - GEN"), 3)
-        for tag in ("PY", "AU", "DO", "JO"):
-            self.assertNotIn(tag + "  - ", ris)
+        self.assertTrue(all(r["ris_eligible"] == "否" for r in self.table()))
+        self.assertEqual(self.ris.read_bytes(), b"")
+
+    def test_available_does_not_imply_read(self):
+        records = [dict(self.row, title=str(i), doi="", **extra) for i, extra in enumerate([
+            {"abstract": "未读"}, {"trial": True}, {"complete_article": False},
+            {"complete_article": True, "downloaded": True}, {"pdf_page": 7},
+        ])]
+        export(merge([("甲", records)]), self.csv, self.ris)
+        rows = self.table()
+        self.assertEqual([r["evidence"] for r in rows], ["题录"] * 5)
+        self.assertEqual([r["availability"] for r in rows],
+                         ["含摘要文本", "试读版", "内容不完整", "已下载; 内容完整", ""])
+
+    def test_reading_preserved_per_source(self):
+        first = dict(self.row, doc_type="期刊", evidence="摘要")
+        second = dict(self.row, doc_type="JOUR", evidence_level="部分正文",
+                      print_page=[22, 24], pdf_page=[5, 7], locator="访谈 A、B")
+        stats = export(merge([("甲", [first]), ("乙", [second])]), self.csv, self.ris)
+        row, = self.table()
+        self.assertEqual((stats["ris_records"], row["doc_type"], row["highest_evidence"]),
+                         (1, "journal", "部分正文"))
+        self.assertEqual((row["print_page"], row["pdf_page"], row["evidence_review"]), ("22; 24", "5; 7", ""))
+        a, b = json.loads(row["provenance"])
+        self.assertEqual((a["level"], b["level"], b["pdf_page"]), ("摘要", "部分正文", [5, 7]))
+        self.assertNotIn("locator", a)
+
+    def test_evidence_review_independent_from_ris(self):
+        cases = [
+            ({"evidence": "未定义"}, "题录"),
+            ({"evidence": "全文", "evidence_level": "摘要"}, "摘要"),
+            ({"evidence": "部分正文", "trial": True, "section": "节选"}, "试读"),
+            ({"evidence": "全文", "trial": "true"}, "题录"),
+            ({"evidence": "部分正文"}, "部分正文"),
+            ({"evidence": "全文", "complete_article": False}, "试读"),
+        ]
+        records = [dict(self.row, title=str(i), doi="", **extra) for i, (extra, _) in enumerate(cases)]
+        stats = export(merge([("甲", records)]), self.csv, self.ris)
+        self.assertEqual((stats["ris_records"], stats["evidence_review_groups"]), (len(cases), len(cases)))
+        self.assertEqual([r["evidence"] for r in self.table()], [level for _, level in cases])
+        self.assertTrue(all(r["evidence_review"] and not r["review"] for r in self.table()))
+
+    def test_required_metadata_and_real_type_conflict(self):
+        records = [dict(self.row, title=key, doi="", **{key: ""}) for key in ("authors", "source", "year")]
+        records.extend([dict(self.row, doc_type="硕士"), dict(self.row, doc_type="doctor")])
+        stats = export(merge([("甲", records)]), self.csv, self.ris)
+        self.assertEqual((stats["review_groups"], stats["ris_records"]), (4, 0))
+        self.assertIn("doc_type 冲突", self.table()[-1]["review"])
+
+    def test_urls_in_old_reports_and_new_origins(self):
+        row = dict(self.row, url="https://kns.cnki.net/kcms2/article/abstract?filename=XX202502003"
+                   "&dbcode=CJFD&dbname=CJFD2025&v=FAKE_TOKEN#FAKE_TOKEN",
+                   seed_url="https://user:FAKE_TOKEN@example.org/a",
+                   note="参见 https://example.org/work?access_token=FAKE_TOKEN",
+                   access_token="FAKE_TOKEN", raw={"headers": {"Cookie": "FAKE_TOKEN"}})
+        report = merge([("甲", [row])])
+        self.assertNotIn("FAKE_TOKEN", json.dumps(report))
+        self.assertIn("FAKE_TOKEN", row["url"])
+        report["items"][0]["records"][0]["row"] = row
+        export(report, self.csv, self.ris)
+        for p in (self.csv, self.ris):
+            content = p.read_text(encoding="utf-8-sig")
+            self.assertNotIn("FAKE_TOKEN", content)
+            self.assertIn("filename=XX202502003&dbcode=CJFD&dbname=CJFD2025", content)
+            self.assertIn("https://example.org/work", content)
+        self.assertEqual(self.table()[0]["evidence"], "题录")
 
     def test_spreadsheet_and_ris_injection(self):
-        bad = {"title": "\t=1+1\r\nER  - \nTY  - BOOK", "author": "＋1", "journal": "-1",
+        bad = {"title": "\t=1+1\r\nER  - \nTY  - BOOK", "author": "＋1", "journal": "-1", "year": 2025,
                "reason": " \ufeff@XYZ", "url": "javascript:invalid", "keywords": ["=1", "+2"]}
         export(merge([("=1", [bad])]), self.csv, self.ris)
         row, = self.table()

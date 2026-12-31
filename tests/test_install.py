@@ -1,5 +1,8 @@
 import contextlib
 import io
+import json
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -44,6 +47,22 @@ class InstallTests(unittest.TestCase):
         self.assertEqual(self.rule.read_bytes(), b"unchanged")
         self.assertTrue(override.read_bytes().startswith(b"override\n"))
         self.assertEqual(self.execute("check"), 0)
+
+    def test_installed_commands_from_external_working_directory(self):
+        self.execute("install")
+        (self.home / "input.txt").write_text(
+            "RT Journal Article\nT1 示例\nA1 甲\nJF 示例刊\nYR 2025\nOP 3-5", encoding="utf8")
+
+        def invoke(name, *args):
+            script = self.skill / "scripts" / (name + ".py")
+            proc = subprocess.run([sys.executable, "-B", str(script), *args],
+                                  cwd=self.home, capture_output=True, text=True, check=True)
+            return json.loads(proc.stdout)
+
+        self.assertEqual(invoke("records", "input.txt", "-o", "batch.json")["records"], 1)
+        self.assertEqual(invoke("merge", "batch.json", "-o", "m.json")["groups"], 1)
+        self.assertEqual(invoke("export", "m.json", "--ris", "out.ris")["ris_records"], 1)
+        self.assertIn("EP  - 5", (self.home / "out.ris").read_text(encoding="utf8"))
 
     def test_old_version_backed_up(self):
         self.skill.mkdir(parents=True)

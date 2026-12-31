@@ -7,20 +7,26 @@ import re
 import unicodedata
 from contextlib import ExitStack
 from pathlib import Path
-from urllib.parse import urlsplit
+
+if __package__:
+    from .cnki_fields import document_type, public_url, sanitize
+else:
+    from cnki_fields import document_type, public_url, sanitize
 
 
 FIELDS = ("title", "authors", "year", "source", "doi", "doc_type", "volume", "issue", "pages")
-EXTRA = ("url", "database", "tool", "round", "tiers", "keywords", "cited", "evidence", "reason")
+LOCATORS = ("print_page", "pdf_page", "section", "locator")
+EXTRA = ("url", "database", "tool", "round", "tiers", "keywords", "cited", "evidence", "reason",
+         "availability", *LOCATORS)
 TRACE = ("doi", "evidence_level", "trial", "complete_article", "review", "query", "searched_at",
-         "seed", "seed_title", "seed_url", "relation", "record_id", "note", "relevance_reason")
-HEADERS = ("group", *FIELDS, *EXTRA, "basis", "batches", "review", "ris_eligible", "provenance")
+         "seed", "seed_title", "seed_url", "relation", "record_id", "note", "relevance_reason",
+         "downloaded", "doc_type", "type", "sha256")
+HEADERS = ("group", *FIELDS, *EXTRA, "highest_evidence", "evidence_review",
+           "basis", "batches", "review", "ris_eligible", "provenance")
+LEVELS = ("题录", "摘要", "试读", "部分正文", "全文")
 TYPES = {
-    "journal": "JOUR", "期刊": "JOUR", "期刊论文": "JOUR", "journal article": "JOUR",
-    "thesis": "THES", "master": "THES", "doctor": "THES", "phd": "THES",
-    "学位论文": "THES", "硕士": "THES", "博士": "THES", "硕士论文": "THES", "博士论文": "THES",
-    "conference": "CPAPER", "会议论文": "CPAPER", "newspaper": "NEWS", "报纸": "NEWS",
-    "book": "BOOK", "图书": "BOOK",
+    "journal": "JOUR", "thesis": "THES", "master": "THES", "doctor": "THES",
+    "conference": "CPAPER", "newspaper": "NEWS", "book": "BOOK",
 }
 
 
@@ -51,19 +57,49 @@ def names(value):
     return [s.strip() for s in re.split(r"[;；、]", text(value)) if s.strip()]
 
 
+def reading(row):
+    """Availability alone never demonstrates reading. Keep the original claims in provenance."""
+    available, warnings = [], []
+    if text(row.get("abstract")):
+        available.append("含摘要文本")
+    for key, flag, label in (("downloaded", True, "已下载"), ("trial", True, "试读版"),
+                             ("complete_article", False, "内容不完整"), ("complete_article", True, "内容完整")):
+        if row.get(key) is flag:
+            available.append(label)
+    claims = {text(row.get(k)) for k in ("evidence_level", "evidence")} - {""}
+    if len(claims) > 1:
+        warnings.append("阅读级别声明冲突")
+    if claims.difference(LEVELS):
+        warnings.append("未知阅读级别")
+        level = "题录"
+    else:
+        level = min(claims, key=LEVELS.index, default="题录")
+    if any(k in row and type(row[k]) is not bool for k in ("trial", "complete_article")):
+        warnings.append("试读或完整性标记应为布尔值")
+        level = "题录"
+    if (row.get("trial") is True and level == "部分正文") or (
+            level == "全文" and (row.get("trial") is True or row.get("complete_article") is False)):
+        warnings.append("声明超过可读范围")
+        level = "试读"
+    if row.get("trial") is True and row.get("complete_article") is True:
+        warnings.append("试读与完整文件标记矛盾")
+    if level in ("试读", "部分正文", "全文") and not any(text(row.get(k)) for k in LOCATORS):
+        warnings.append("缺正文定位，不能核引语")
+    return level, text(available), text(warnings)
+
+
 def evidence(row):
-    level = text(row.get("evidence_level") or row.get("evidence"))
-    if row.get("trial") is True or row.get("complete_article") is False:
-        return level if level in ("题录", "摘要") else "试读"
-    return level or ("摘要" if text(row.get("abstract")) else "题录")
+    return reading(row)[0]
 
 
 def summarize(group, number):
     if not isinstance(group, dict) or not isinstance(group.get("records"), list) or not group["records"]:
         raise ValueError(f"第 {number} 组缺少有效 records")
+    # Accept reports created by older versions without propagating their raw links.
+    group = sanitize(group)
     values = {key: {} for key in (*FIELDS, *EXTRA, "batches")}
     flags = [text(group.get("review"))]
-    origins = []
+    origins, reading_flags = [], []
     for record in group["records"]:
         if (not isinstance(record, dict) or not isinstance(record.get("row"), dict)
                 or not text(record.get("batch")) or not isinstance(record.get("index"), int)):
@@ -73,11 +109,12 @@ def summarize(group, number):
             raise ValueError(f"第 {number} 组缺少题名")
         if row.get("review"):
             flags.append(text(row["review"]))
-        fields = dict(row, batches=record["batch"], evidence=evidence(row),
+        level, availability, warning = reading(row)
+        fields = dict(row, batches=record["batch"], evidence=level, availability=availability,
                       authors=names(row.get("authors") or row.get("author")),
                       source=row.get("source") or row.get("journal"),
                       reason=row.get("reason") or row.get("relevance_reason"),
-                      doc_type=row.get("doc_type") or row.get("type"))
+                      doc_type=document_type(row.get("doc_type") or row.get("type")))
         for key, bucket in values.items():
             value = text(fields.get(key))
             if not value:
@@ -86,20 +123,28 @@ def summarize(group, number):
                 value = re.sub(r"^(?:https?://(?:dx\.)?doi\.org/|doi:\s*)", "", value, flags=re.I)
                 if not re.fullmatch(r"10\.[0-9]{4,9}/\S+", value):
                     flags.append("DOI 格式待核")
-            if key == "year" and not re.fullmatch(r"[0-9]{4}", value):
+            if key == "year" and not re.fullmatch(r"[1-9][0-9]{3}", value):
                 flags.append("年份待核")
             norm = unicodedata.normalize("NFKC", value).casefold() if key in FIELDS else value
             bucket.setdefault(norm.replace(" ", "") if key == "title" else norm, value)
-        origin = {"batch": record["batch"], "index": record["index"], "level": fields["evidence"]}
+        origin = {"batch": record["batch"], "index": record["index"], "level": level}
+        if warning:
+            reading_flags.append(warning)
+            origin["evidence_review"] = warning
         for key in (*EXTRA, *TRACE):
-            if key in row:
+            if key in row and key != "availability":
                 origin[key] = row[key]
+        if availability:
+            origin["availability"] = availability
         origins.append(origin)
 
     flags.extend(f"{key} 冲突" for key in FIELDS if len(values[key]) > 1)
+    flags.extend(f"缺少 {key}" for key in ("authors", "year", "source") if not values[key])
     review = "; ".join(dict.fromkeys(filter(None, flags)))
     result = {key: " | ".join(bucket.values()) for key, bucket in values.items()}
     result.update(group=str(number), basis=text(group.get("basis")), review=review,
+                  highest_evidence=max(values["evidence"], key=LEVELS.index),
+                  evidence_review=text(list(dict.fromkeys(reading_flags))),
                   ris_eligible="否" if review else "是", provenance=compact(origins))
     return result
 
@@ -120,15 +165,9 @@ def ris(row):
     keywords = {}
     for origin in origins:
         keywords.update(dict.fromkeys(names(origin.get("keywords"))))
-        url = text(origin.get("url"))
-        if not re.fullmatch(r"https?://\S+", url, flags=re.I):
-            continue
-        try:
-            parsed = urlsplit(url)
-            if parsed.hostname and parsed.username is None and not any(tag == "UR" for tag, _ in tags):
-                tags.append(("UR", url))
-        except ValueError:
-            continue
+        url = public_url(origin.get("url"))
+        if url and not any(tag == "UR" for tag, _ in tags):
+            tags.append(("UR", url))
     tags.extend(("KW", word) for word in keywords)
     tags.append(("N1", f"组 {row['group']} · {row['provenance']}"))
     return "".join(f"{key}  - {text(value)}\n" for key, value in tags if value) + "ER  - \n\n"
@@ -162,6 +201,7 @@ def export(report, csv_path=None, ris_path=None):
                     library.write(ris(row))
     pending = sum(bool(row["review"]) for row in rows)
     return {"groups": len(rows), "review_groups": pending, "csv_rows": len(rows) if csv_path else 0,
+            "evidence_review_groups": sum(bool(row["evidence_review"]) for row in rows),
             "ris_records": len(rows) - pending if ris_path else 0}
 
 

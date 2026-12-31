@@ -5,6 +5,11 @@ from pathlib import Path
 import re
 from collections import defaultdict
 
+if __package__:
+    from .cnki_fields import document_type, sanitize
+else:
+    from cnki_fields import document_type, sanitize
+
 
 def parse(data, database="CNKI", query=""):
     lines = data.lstrip("\ufeff").strip().splitlines()
@@ -51,22 +56,22 @@ def parse(data, database="CNKI", query=""):
         title = pick("TI", "T1")
         if not title:
             raise ValueError(f"第 {i} 条缺少题名，请核对原件")
-        kind = pick(first)
-        kind = {"jour":"journal", "journal article":"journal", "thes":"thesis",
-                "dissertation/thesis":"thesis", "cpaper":"conference",
-                "conference paper":"conference"}.get(kind.casefold(), kind)
+        kind = document_type(pick(first))
         year = pick("PY", "YR", "Y1")
         pages = pick("SP")
         if pages and pick("EP") and pages != pick("EP"):
             pages += "-" + pick("EP")
+        if not pages and not ris:
+            pages = pick("OP")
         row = dict(title=title, authors=many("AU") or many("A1"), year=year.split("/")[0],
-                   source=pick("JF", "JO", "T2", "J2") or (pick("PB") if kind == "thesis" else ""),
+                   source=pick("JF", "JO", "T2", "J2") or (
+                       pick("PB") if kind in ("thesis", "master", "doctor") else ""),
                    doi=pick("DO"), url=pick("UR", "LK", "UL"), doc_type=kind,
                    volume=pick("VL", "VO"), issue=pick("IS"), pages=pages,
                    keywords=many("KW") or many("K1"), abstract=pick("AB", "N2"),
                    database=database, tool="RIS" if ris else "RefWorks", query=query,
                    evidence="题录", record_id=i)
-        rows.append({k:v for k,v in row.items() if v})
+        rows.append({k: v for k, v in sanitize(row).items() if v})
     return rows
 
 

@@ -54,7 +54,9 @@ class RecordTests(unittest.TestCase):
             with (tmp/"e.csv").open(encoding="utf-8-sig", newline="") as f:
                 rows = list(csv.DictReader(f))
             self.assertEqual(rows[0]["pages"],"7-9")
-            self.assertEqual(len(parse((tmp/"z.ris").read_text(encoding="utf8"))),2)
+            self.assertEqual(len(rows), 2)
+            self.assertIn("缺少 authors", rows[1]["review"])
+            self.assertEqual(len(parse((tmp/"z.ris").read_text(encoding="utf8"))),1)
             with self.assertRaises(subprocess.CalledProcessError):
                 run("records", "补检.ris", "-o", "b.json")
 
@@ -79,3 +81,12 @@ class RecordTests(unittest.TestCase):
         row = parse(RIS)[0]
         col = {"fields":list(row.keys()),"rows":[list(row.values())]}
         self.assertEqual(merge([("a",[row]),("b",col)])["groups"],1)
+
+    def test_refworks_pages_and_links(self):
+        data = ("RT 期刊论文\nT1 示例\nOP 12-15\n"
+                "LK https://kns.cnki.net/kcms2/article/abstract?v=EXAMPLE\nAB 有摘要")
+        row, = parse(data)
+        self.assertEqual((row["pages"], row["doc_type"], row["evidence"]), ("12-15", "journal", "题录"))
+        self.assertNotIn("url", row)
+        self.assertEqual(parse(data + "\nSP 8\nEP 9")[0]["pages"], "8-9")
+        self.assertNotIn("pages", parse("TY  - JOUR\nTI  - 示例\nOP  - 无关\nER  -")[0])

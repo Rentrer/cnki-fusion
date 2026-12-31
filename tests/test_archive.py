@@ -42,6 +42,28 @@ class ArchiveTest(unittest.TestCase):
         self.assertEqual(self.save(title="另一标题"), dict(result, status="duplicate"))
         self.assertEqual(len(list(self.dest.iterdir())), 1)
 
+    def test_cnki_journal_trailer_keeps_original_bytes(self):
+        for doi in (b"<Doi />", b"<Doi>10.1234/j.cnki.test.2025.01.001</Doi>"):
+            data = (SAMPLE + b"WebFastLoad\xef\xbb\xbf<FileProperty>" + doi
+                    + b"<FileName>TEST202501001</FileName><TableName>CJFDTotal</TableName>"
+                    + b"<Type>JOURNAL</Type></FileProperty>")
+            self.source.write_bytes(data)
+            saved = self.save(expected=hashlib.sha256(data).hexdigest())
+            self.assertEqual(Path(saved["path"]).read_bytes(), data)
+            self.assertEqual(self.save()["status"], "duplicate")
+
+    def test_cnki_trailer_rejects_unknown_or_incomplete_data(self):
+        meta = (b"WebFastLoad\xef\xbb\xbf<FileProperty><Doi /><FileName>TEST202501001</FileName>"
+                b"<TableName>CJFDTotal</TableName><Type>JOURNAL</Type></FileProperty>")
+        for data in (SAMPLE + b"extra", SAMPLE + meta[:-1], SAMPLE + meta + b"<html>",
+                     SAMPLE + meta.replace(b"<Doi />", b"<Doi><script/></Doi>"),
+                     SAMPLE + meta.replace(b"JOURNAL", b"UNKNOWN"), SAMPLE[:-6] + meta,
+                     SAMPLE + b"junk\n" + meta):
+            self.source.write_bytes(data)
+            with self.subTest(tail=data[-20:]), self.assertRaises(ValueError):
+                self.save()
+        self.assertFalse(self.dest.exists())
+
     def test_same_name_different_content(self):
         first = self.save()
         other = SAMPLE.replace(b"1.7", b"1.6")

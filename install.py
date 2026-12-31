@@ -12,7 +12,8 @@ END = "<!-- cnki-fusion:end -->"
 FILES = ("SKILL.md", "README.md", "agents/openai.yaml", "agents/route.md",
          "references/archive.md", "references/chrome.md", "references/export.md",
          "references/merge.md", "references/research.md", "references/tools.md",
-         "scripts/archive.py", "scripts/export.py", "scripts/merge.py", "scripts/records.py")
+         "scripts/archive.py", "scripts/cnki_fields.py", "scripts/export.py",
+         "scripts/merge.py", "scripts/records.py")
 
 
 def instructions(config):
